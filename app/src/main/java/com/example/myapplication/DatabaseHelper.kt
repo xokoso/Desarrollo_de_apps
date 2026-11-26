@@ -5,13 +5,18 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
+data class SensorData(val id: Int, val nombre: String, val cuartel: String, val valor: String, val unidad: String, val estado: String)
+data class ActuatorData(val id: Int, val nombre: String, val activo: Boolean)
+
 class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     companion object {
         private const val DATABASE_NAME = "AgroAlerta.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
         const val TABLE_ALERTS = "alertas"
         const val TABLE_USERS = "usuarios"
+        const val TABLE_SENSORS = "sensores"
+        const val TABLE_ACTUATORS = "actuadores"
 
         // Columnas Alertas
         const val COLUMN_ID = "id"
@@ -27,6 +32,7 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         const val USER_COLUMN_PASSWORD = "password"
         const val USER_COLUMN_NAME = "nombre_completo"
         const val USER_COLUMN_ROLE = "rol"
+        const val USER_COLUMN_PHONE = "telefono"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -43,27 +49,60 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
                 + "$USER_COLUMN_USERNAME TEXT UNIQUE,"
                 + "$USER_COLUMN_PASSWORD TEXT,"
                 + "$USER_COLUMN_NAME TEXT,"
-                + "$USER_COLUMN_ROLE TEXT)")
+                + "$USER_COLUMN_ROLE TEXT,"
+                + "$USER_COLUMN_PHONE TEXT)")
 
         db.execSQL(createTableAlerts)
         db.execSQL(createTableUsers)
+        createDataTables(db)
+    }
+
+    // Tablas de sensores y actuadores, con datos de ejemplo iniciales
+    private fun createDataTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_SENSORS (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, cuartel TEXT, valor TEXT, unidad TEXT, estado TEXT)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_ACTUATORS (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, activo INTEGER)")
+
+        val sensores = listOf(
+            listOf("Humedad suelo", "Norte", "71", "%", "OK"),
+            listOf("Humedad suelo", "Central", "68", "%", "OK"),
+            listOf("Humedad suelo", "Sur", "64", "%", "OK"),
+            listOf("Humedad suelo", "Poniente", "52", "%", "En mantención"),
+            listOf("Temperatura", "Norte", "2,1", "°C", "OK"),
+            listOf("Temperatura", "Central", "5,8", "°C", "OK"),
+            listOf("Temperatura", "Sur", "6,2", "°C", "OK"),
+            listOf("Temperatura", "Poniente", "5,4", "°C", "OK"),
+            listOf("Humedad relativa", "Predio", "45", "%", "OK"),
+            listOf("Radiación solar", "Predio", "182", " W/m²", "OK"),
+            listOf("Nivel de estanque", "Estanque", "78", "%", "OK"),
+            listOf("Caudal", "Principal", "12", " L/s", "OK"),
+            listOf("Caudal", "Poniente", "0", " L/s", "Error")
+        )
+        sensores.forEach { (n, c, v, u, e) ->
+            db.execSQL("INSERT INTO $TABLE_SENSORS (nombre, cuartel, valor, unidad, estado) VALUES (?,?,?,?,?)", arrayOf<Any>(n, c, v, u, e))
+        }
+        listOf("Bomba Principal" to 1, "Electroválvulas" to 1, "Anti-Heladas" to 0).forEach { (n, a) ->
+            db.execSQL("INSERT INTO $TABLE_ACTUATORS (nombre, activo) VALUES (?,?)", arrayOf<Any>(n, a))
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_ALERTS")
-        db.execSQL("DROP TABLE IF EXISTS $TABLE_USERS")
-        onCreate(db)
+        // De la versión 1 a la 2: se conservan los usuarios y se agregan teléfono, sensores y actuadores
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $USER_COLUMN_PHONE TEXT")
+            createDataTables(db)
+        }
     }
 
     // --- MÉTODOS DE USUARIOS ---
 
-    fun registerUser(username: String, passwordHash: String, name: String, role: String): Long {
+    fun registerUser(username: String, passwordHash: String, name: String, role: String, phone: String = ""): Long {
         val db = this.writableDatabase
         val values = ContentValues().apply {
             put(USER_COLUMN_USERNAME, username)
             put(USER_COLUMN_PASSWORD, passwordHash)
             put(USER_COLUMN_NAME, name)
             put(USER_COLUMN_ROLE, role)
+            put(USER_COLUMN_PHONE, phone)
         }
         return db.insert(TABLE_USERS, null, values)
     }
@@ -89,7 +128,8 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
             userMap = mutableMapOf(
                 "username" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_USERNAME)),
                 "nombre" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_NAME)),
-                "rol" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_ROLE))
+                "rol" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_ROLE)),
+                "telefono" to (cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_PHONE)) ?: "")
             )
         }
         cursor.close()
@@ -135,5 +175,37 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
     fun deleteAlert(id: Int): Int {
         val db = this.writableDatabase
         return db.delete(TABLE_ALERTS, "$COLUMN_ID=?", arrayOf(id.toString()))
+    }
+
+    // --- SENSORES Y ACTUADORES ---
+
+    fun getSensors(): List<SensorData> {
+        val list = mutableListOf<SensorData>()
+        val cursor = this.readableDatabase.rawQuery("SELECT id, nombre, cuartel, valor, unidad, estado FROM $TABLE_SENSORS ORDER BY id", null)
+        while (cursor.moveToNext()) {
+            list.add(SensorData(cursor.getInt(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4), cursor.getString(5)))
+        }
+        cursor.close()
+        return list
+    }
+
+    fun setSensorState(id: Int, estado: String) {
+        val values = ContentValues().apply { put("estado", estado) }
+        this.writableDatabase.update(TABLE_SENSORS, values, "id=?", arrayOf(id.toString()))
+    }
+
+    fun getActuators(): List<ActuatorData> {
+        val list = mutableListOf<ActuatorData>()
+        val cursor = this.readableDatabase.rawQuery("SELECT id, nombre, activo FROM $TABLE_ACTUATORS ORDER BY id", null)
+        while (cursor.moveToNext()) {
+            list.add(ActuatorData(cursor.getInt(0), cursor.getString(1), cursor.getInt(2) == 1))
+        }
+        cursor.close()
+        return list
+    }
+
+    fun setActuator(id: Int, activo: Boolean) {
+        val values = ContentValues().apply { put("activo", if (activo) 1 else 0) }
+        this.writableDatabase.update(TABLE_ACTUATORS, values, "id=?", arrayOf(id.toString()))
     }
 }
