@@ -10,6 +10,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -76,7 +79,8 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                                 val details = db.getUserDetails(userId)
                                 val role = details?.get("rol") ?: "Técnico"
                                 val fullName = details?.get("nombre") ?: "Usuario"
-                                UserSession.login(context, userId, username, role, fullName)
+                                val phone = details?.get("telefono") ?: ""
+                                UserSession.login(context, userId, username, role, fullName, phone)
                                 onLoginSuccess()
                             } else {
                                 Toast.makeText(context, "Credenciales incorrectas", Toast.LENGTH_SHORT).show()
@@ -108,12 +112,13 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var fullName by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("Supervisor") }
 
-    val roles = listOf("Supervisor", "Técnico", "Administrador")
+    val roles = listOf("Supervisor", "Técnico", "Gerente")
 
     Column(
-        modifier = Modifier.fillMaxSize().background(ScreenBackground),
+        modifier = Modifier.fillMaxSize().background(ScreenBackground).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -156,6 +161,15 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                     singleLine = true
                 )
 
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text("Teléfono (opcional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = PrimaryGreen) },
+                    singleLine = true
+                )
+
                 Text("Rol de Usuario", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     roles.forEach { r ->
@@ -179,7 +193,7 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                             Toast.makeText(context, "Complete los campos obligatorios", Toast.LENGTH_SHORT).show()
                         } else {
                             val hashedPassword = UserSession.hashPassword(password)
-                            val result = db.registerUser(username, hashedPassword, fullName, role)
+                            val result = db.registerUser(username, hashedPassword, fullName, role, phone)
                             if (result != -1L) {
                                 Toast.makeText(context, "Cuenta creada exitosamente", Toast.LENGTH_SHORT).show()
                                 onBackToLogin()
