@@ -1,5 +1,7 @@
 package com.example.myapplication
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -79,6 +81,19 @@ enum class Screen(val label: String, val icon: ImageVector, val badgeCount: Int 
     Form("Formulario", Icons.Default.Add)
 }
 
+// Pantallas (pestañas) permitidas según el rol
+private fun allowedScreens(rol: Rol): List<Screen> = when (rol) {
+    Rol.TECNICO -> listOf(Screen.Home, Screen.Alerts, Screen.Profile)
+    else -> listOf(Screen.Home, Screen.Alerts, Screen.Quarters, Screen.History, Screen.Profile)
+}
+
+// Color según el estado del sensor (OK, En mantención o Error)
+private fun stateColor(estado: String) = when (estado) {
+    "OK" -> Color(0xFF2ECC71)
+    "En mantención" -> WarningAmber
+    else -> CriticalRed
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,14 +108,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FrutisMonitorApp() {
     val context = LocalContext.current
-    val userName = remember { UserSession.getFullName(context) ?: "Usuario" }
-    val userRole = remember { UserSession.getUserRole(context) }
+    val userRole = UserSession.getUserRole(context)
     var screen by remember {
         mutableStateOf(
             if (UserSession.isLoggedIn(context)) Screen.Home else Screen.Login
         )
     }
-    val selectedNavigation = if (screen == Screen.Detail || screen == Screen.SystemStatus || screen == Screen.Form) Screen.Home else screen
+
+    // Navegación segura: sin sesión solo Login/Registro; con sesión solo las pantallas del rol
+    val allowed = allowedScreens(userRole) + listOf(Screen.Detail, Screen.SystemStatus, Screen.Form)
+    val current = when {
+        !UserSession.isLoggedIn(context) -> if (screen == Screen.Register) Screen.Register else Screen.Login
+        screen in allowed -> screen
+        else -> Screen.Home
+    }
+    val selectedNavigation = if (current == Screen.Detail || current == Screen.SystemStatus || current == Screen.Form) Screen.Home else current
 
 
     // Estado para las alertas activas (Mock para el badge, se puede ampliar a BD después)
@@ -117,10 +139,9 @@ private fun FrutisMonitorApp() {
     Scaffold(
         containerColor = ScreenBackground,
         bottomBar = {
-            if (screen != Screen.Login && screen != Screen.Register && screen != Screen.Form) {
+            if (current != Screen.Login && current != Screen.Register && current != Screen.Form) {
                 NavigationBar(containerColor = Color.White) {
-                    Screen.entries
-                        .filter { it != Screen.Login && it != Screen.Register && it != Screen.Detail && it != Screen.SystemStatus && it != Screen.Form }
+                    allowedScreens(userRole)
                         .forEach { destination ->
                             NavigationBarItem(
                                 selected = selectedNavigation == destination,
@@ -156,7 +177,7 @@ private fun FrutisMonitorApp() {
             }
         },
         floatingActionButton = {
-            if (screen == Screen.Home) {
+            if (current == Screen.Home) {
                 FloatingActionButton(
                     onClick = { screen = Screen.Form },
                     containerColor = PrimaryGreen,
@@ -168,7 +189,7 @@ private fun FrutisMonitorApp() {
         }
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when (screen) {
+            when (current) {
                 Screen.Login -> LoginScreen(
                     onLoginSuccess = { screen = Screen.Home },
                     onNavigateToRegister = { screen = Screen.Register }
@@ -212,6 +233,88 @@ private fun FrutisMonitorApp() {
 private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDetail: () -> Unit, openSystem: () -> Unit) {
     val context = LocalContext.current
     val userRole = UserSession.getUserRole(context)
+    var showActionDialog by remember { mutableStateOf(false) }
+    var actionDone by remember { mutableStateOf("") }   // vacío = sin acción registrada
+    val db = remember { DatabaseHelper(context) }
+    val sensors = remember { mutableStateListOf<SensorData>().apply { addAll(db.getSensors()) } }
+    val actuators = remember { mutableStateListOf<ActuatorData>().apply { addAll(db.getActuators()) } }
+    var showSensors by remember { mutableStateOf(false) }
+    var editSensor by remember { mutableStateOf<SensorData?>(null) }
+
+    // Lectura de un sensor desde la base de datos (valor con su unidad, cuartel y estado)
+    fun value(name: String) = sensors.firstOrNull { it.nombre == name }?.let { "${it.valor}${it.unidad}" } ?: "--"
+    fun place(name: String) = sensors.firstOrNull { it.nombre == name }?.cuartel ?: ""
+    fun state(name: String) = sensors.firstOrNull { it.nombre == name }?.estado ?: "--"
+
+    if (showSensors) {
+        AlertDialog(
+            onDismissRequest = { showSensors = false },
+            title = { Text("Estado de sensores") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                    items(sensors) { s ->
+                        Row(modifier = Modifier.fillMaxWidth().clickable { editSensor = s }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(stateColor(s.estado)))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${s.nombre} · ${s.cuartel}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("${s.valor}${s.unidad}", fontSize = 11.sp, color = TextSecondary)
+                            }
+                            Text(s.estado, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = stateColor(s.estado))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSensors = false }) { Text("Cerrar") } }
+        )
+    }
+
+    editSensor?.let { s ->
+        AlertDialog(
+            onDismissRequest = { editSensor = null },
+            title = { Text("${s.nombre} · ${s.cuartel}") },
+            text = {
+                Column {
+                    Text("Cambiar estado del sensor", fontSize = 13.sp, color = TextSecondary)
+                    listOf("OK", "En mantención", "Error").forEach { estado ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable {
+                            db.setSensorState(s.id, estado)
+                            val i = sensors.indexOfFirst { it.id == s.id }
+                            if (i >= 0) sensors[i] = s.copy(estado = estado)
+                            editSensor = null
+                        }) {
+                            RadioButton(selected = s.estado == estado, onClick = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(estado, fontSize = 14.sp, color = stateColor(estado))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editSensor = null }) { Text("Cancelar") } }
+        )
+    }
+
+    if (showActionDialog) {
+        val actions = listOf("Activé el sistema anti-heladas", "Revisé el cuartel en terreno", "Avisé al equipo técnico")
+        var selected by remember { mutableStateOf(actions[0]) }
+        AlertDialog(
+            onDismissRequest = { showActionDialog = false },
+            title = { Text("Registrar acción") },
+            text = {
+                Column {
+                    actions.forEach { a ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { selected = a }) {
+                            RadioButton(selected = selected == a, onClick = { selected = a })
+                            Text(a, fontSize = 14.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { actionDone = selected; showActionDialog = false }) { Text("Confirmar") } },
+            dismissButton = { TextButton(onClick = { showActionDialog = false }) { Text("Cancelar") } }
+        )
+    }
+
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
             Box(modifier = Modifier.fillMaxWidth().background(PrimaryGreen).padding(20.dp)) {
@@ -241,39 +344,79 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
                     Rol.SUPERVISOR -> {
                         Text("Alertas Prioritarias", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
                         Spacer(modifier = Modifier.height(12.dp))
-                        Card(colors = CardDefaults.cardColors(containerColor = CriticalRedBg), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+                        val pending = actionDone.isEmpty()
+                        Card(colors = CardDefaults.cardColors(containerColor = if (pending) CriticalRedBg else LightGreenBg), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                             Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = CriticalRed)
+                                Icon(if (pending) Icons.Default.Warning else Icons.Default.CheckCircle, contentDescription = null, tint = if (pending) CriticalRed else PrimaryGreen)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("Riesgo de Helada - Cuartel Norte", fontWeight = FontWeight.Bold)
-                                    Text("Severidad: CRÍTICA", fontSize = 12.sp, color = CriticalRed)
+                                    if (pending) Text("Severidad: CRÍTICA", fontSize = 12.sp, color = CriticalRed)
+                                    else Text("Acción registrada: $actionDone", fontSize = 12.sp, color = PrimaryGreen)
                                 }
-                                Button(onClick = { Toast.makeText(context, "Funcionalidad segura: Acción registrada", Toast.LENGTH_SHORT).show() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
-                                    contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                    Text("Registrar acción", fontSize = 11.sp, color = Color.White)
+                                if (pending) {
+                                    Button(onClick = { showActionDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
+                                        contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("Registrar acción", fontSize = 11.sp, color = Color.White)
+                                    }
                                 }
                             }
                         }
+                        Text("Control de actuadores", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        actuators.forEachIndexed { i, a ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(a.nombre + if (a.activo) " (activo)" else " (apagado)", fontSize = 14.sp, color = TextPrimary)
+                                Switch(checked = a.activo, onCheckedChange = { on ->
+                                    db.setActuator(a.id, on)
+                                    actuators[i] = a.copy(activo = on)
+                                })
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text("Parámetros de sensores", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        sensors.forEach { s ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(stateColor(s.estado)))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("${s.nombre} · ${s.cuartel}", fontSize = 13.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+                                Text("${s.valor}${s.unidad}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text("Mapa del predio", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                            QuarterMapBox("Norte", CriticalRed, openDetail)
+                            QuarterMapBox("Este", PrimaryGreen, openDetail)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                            QuarterMapBox("Oeste", WarningAmber, openDetail)
+                            QuarterMapBox("Sur", PrimaryGreen, openDetail)
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
                     Rol.TECNICO -> {
                         Text("Salud de Infraestructura", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DeviceHealthItem("Sensores", "12/13 OK", Color(0xFF2ECC71), Modifier.weight(1f))
-                            DeviceHealthItem("Actuadores", "10/10 OK", Color(0xFF2ECC71), Modifier.weight(1f))
+                            val ok = sensors.count { it.estado == "OK" }
+                            DeviceHealthItem("Sensores (ver detalle)", "$ok/${sensors.size} OK", if (ok == sensors.size) Color(0xFF2ECC71) else WarningAmber, Modifier.weight(1f)) { showSensors = true }
+                            DeviceHealthItem("Actuadores", "${actuators.count { it.activo }}/${actuators.size} activos", Color(0xFF2ECC71), Modifier.weight(1f))
                         }
                         Spacer(modifier = Modifier.height(16.dp))
                     }
-                    Rol.ADMINISTRADOR -> {
+                    Rol.GERENTE -> {
                         Text("Resumen Ejecutivo", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
                         Spacer(modifier = Modifier.height(12.dp))
                         Card(colors = CardDefaults.cardColors(containerColor = LightGreenBg), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text("Estado General: Estable", fontWeight = FontWeight.Bold, color = PrimaryGreen)
-                                Text("Eficiencia Riego: 94%", fontSize = 13.sp)
-                                Text("Incidencias hoy: 2", fontSize = 13.sp)
+                                Text("Sensores: ${sensors.count { it.estado == "OK" }} OK · ${sensors.count { it.estado == "En mantención" }} en mantención · ${sensors.count { it.estado == "Error" }} con error", fontWeight = FontWeight.Bold, color = PrimaryGreen)
+                                Text("Actuadores activos: ${actuators.count { it.activo }} de ${actuators.size}", fontSize = 13.sp)
+                                Text("Sensores con incidencia: ${sensors.count { it.estado != "OK" }}", fontSize = 13.sp)
                             }
                         }
                     }
@@ -291,7 +434,7 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Sistema operativo", fontWeight = FontWeight.Bold, color = TextPrimary)
-                            Text("12 de 13 dispositivos conectados", fontSize = 12.sp, color = TextSecondary)
+                            Text("${sensors.count { it.estado == "OK" }} de ${sensors.size} sensores en estado OK", fontSize = 12.sp, color = TextSecondary)
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
                     }
@@ -305,26 +448,24 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.WaterDrop, iconBg = LightGreenBg, iconTint = PrimaryGreen, label = "Humedad suelo", value = "67%", subtext = "Rango óptimo")
-                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.AcUnit, iconBg = Color(0xFFEBF5FF), iconTint = Color(0xFF2980B9), label = "Temperatura", value = "3,2°", subtext = "Descendiendo")
+                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.WaterDrop, iconBg = LightGreenBg, iconTint = PrimaryGreen, label = "Humedad suelo", value = value("Humedad suelo"), subtext = "Cuartel ${place("Humedad suelo")}")
+                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.AcUnit, iconBg = Color(0xFFEBF5FF), iconTint = Color(0xFF2980B9), label = "Temperatura", value = value("Temperatura"), subtext = "Cuartel ${place("Temperatura")}")
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.FormatColorFill, iconBg = LightGreenBg, iconTint = PrimaryGreen, label = "Estanque", value = "78%", subtext = "124.800 L")
-                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.WbSunny, iconBg = Color(0xFFFEF9E7), iconTint = Color(0xFFF39C12), label = "Radiación", value = "182", subtext = "W/m²")
+                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.FormatColorFill, iconBg = LightGreenBg, iconTint = PrimaryGreen, label = "Estanque", value = value("Nivel de estanque"), subtext = "Estado: ${state("Nivel de estanque")}")
+                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.WbSunny, iconBg = Color(0xFFFEF9E7), iconTint = Color(0xFFF39C12), label = "Radiación", value = value("Radiación solar"), subtext = "Estado: ${state("Radiación solar")}")
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.Tsunami, iconBg = Color(0xFFE3F2FD), iconTint = Color(0xFF1976D2), label = "Caudal", value = "12 L/s", subtext = "Flujo estable")
-                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.Cloud, iconBg = Color(0xFFF5F5F5), iconTint = Color(0xFF616161), label = "Humedad Rel.", value = "45%", subtext = "Normal")
+                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.Tsunami, iconBg = Color(0xFFE3F2FD), iconTint = Color(0xFF1976D2), label = "Caudal", value = value("Caudal"), subtext = "Estado: ${state("Caudal")}")
+                    IndicatorCard(modifier = Modifier.weight(1f), icon = Icons.Default.Cloud, iconBg = Color(0xFFF5F5F5), iconTint = Color(0xFF616161), label = "Humedad Rel.", value = value("Humedad relativa"), subtext = "Estado: ${state("Humedad relativa")}")
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 Text("Estado de Actuadores", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = TextPrimary)
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActuatorItem("Bomba Principal", true, Modifier.weight(1f))
-                    ActuatorItem("Electroválvulas", true, Modifier.weight(1f))
-                    ActuatorItem("Anti-Heladas", false, Modifier.weight(1f))
+                    actuators.forEach { ActuatorItem(it.nombre, it.activo, Modifier.weight(1f)) }
                 }
                 Spacer(modifier = Modifier.height(24.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -364,8 +505,8 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
 }
 
 @Composable
-private fun DeviceHealthItem(label: String, status: String, color: Color, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, Color(0xFFEEEEEE), RoundedCornerShape(12.dp)).padding(12.dp)) {
+private fun DeviceHealthItem(label: String, status: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+    Box(modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, Color(0xFFEEEEEE), RoundedCornerShape(12.dp)).clickable { onClick() }.padding(12.dp)) {
         Column {
             Text(label, fontSize = 12.sp, color = TextSecondary)
             Text(status, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = color)
@@ -407,6 +548,32 @@ private fun AlertsScreen(alerts: List<AlertData>, onMarkReviewed: (Int) -> Unit,
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopBarHeader(title = "Alertas", subtitle = "CENTRO DE EVENTOS")
+        Row(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val phone = UserSession.getPhone(context)
+            val alertText = activeAlerts.firstOrNull()?.let { "Frutis Monitor - ALERTA: ${it.title} (${it.value}) en ${it.location}" } ?: "Frutis Monitor: sin alertas activas"
+            Button(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).putExtra("sms_body", alertText))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "No hay aplicación de mensajes disponible", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
+            ) { Text("Alerta por mensaje", fontSize = 12.sp, color = Color.White) }
+            Button(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "No hay aplicación de llamadas disponible", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen)
+            ) { Text("Alerta por llamada", fontSize = 12.sp, color = Color.White) }
+        }
         Row(modifier = Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFE2E8F0)).padding(4.dp)) {
             Box(modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (selectedTab == 0) Color.White else Color.Transparent).clickable { selectedTab = 0 }.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text("Activas ${activeAlerts.size}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PrimaryGreen)
@@ -575,7 +742,6 @@ private fun QuarterCard(code: String, title: String, subtitle: String, hum: Stri
 
 @Composable
 private fun QuarterDetailScreen(onBack: () -> Unit) {
-    var irrigationActive by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize()) {
         Row(modifier = Modifier.fillMaxWidth().background(CardBackground).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -599,15 +765,12 @@ private fun QuarterDetailScreen(onBack: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(16.dp))
             Button(
-                onClick = {
-                    irrigationActive = !irrigationActive
-                    Toast.makeText(context, if (irrigationActive) "Riego Anti-Helada ACTIVADO" else "Riego Anti-Helada DESACTIVADO", Toast.LENGTH_SHORT).show()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = if (irrigationActive) Color.Gray else PrimaryGreen),
+                onClick = { Toast.makeText(context, "Funcionalidad segura: acción registrada", Toast.LENGTH_SHORT).show() },
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(if (irrigationActive) "Desactivar Riego Anti-Helada" else "Activar Riego Anti-Helada", color = Color.White)
+                Text("Registrar acción", color = Color.White)
             }
         }
     }
@@ -698,7 +861,7 @@ private fun HistoryScreen() {
                                 // Forzamos refresco (en una app real usaríamos StateFlow o ViewModel)
                             }
                         },
-                        isAdmin = (userRole == Rol.ADMINISTRADOR)
+                        isAdmin = (userRole == Rol.GERENTE)
                     )
                 }
             }
@@ -794,6 +957,8 @@ private fun ProfileScreen(onLogout: () -> Unit) {
 
 @Composable
 private fun SystemStatusScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val sensors = remember { DatabaseHelper(context).getSensors() }
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = PrimaryGreen) }
@@ -801,12 +966,12 @@ private fun SystemStatusScreen(onBack: () -> Unit) {
         }
         Spacer(modifier = Modifier.height(16.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items((1..13).toList()) { i ->
+            items(sensors) { s ->
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).background(CardBackground).padding(12.dp).clip(RoundedCornerShape(8.dp)), verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(if (i < 13) Color(0xFF2ECC71) else Color.Gray))
+                    Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(stateColor(s.estado)))
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text("Dispositivo Sensor #$i", modifier = Modifier.weight(1f))
-                    Text(if (i < 13) "Conectado" else "Desconectado", fontSize = 12.sp, color = TextSecondary)
+                    Text("${s.nombre} · ${s.cuartel}", modifier = Modifier.weight(1f))
+                    Text(s.estado, fontSize = 12.sp, color = stateColor(s.estado))
                 }
             }
         }
