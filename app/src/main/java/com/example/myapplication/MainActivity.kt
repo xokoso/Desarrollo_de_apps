@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 // --- PALETA DE COLORES ---
 val PrimaryGreen = Color(0xFF1E5642)
@@ -236,8 +237,15 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
     var showActionDialog by remember { mutableStateOf(false) }
     var actionDone by remember { mutableStateOf("") }   // vacío = sin acción registrada
     val db = remember { DatabaseHelper(context) }
-    val sensors = remember { mutableStateListOf<SensorData>().apply { addAll(db.getSensors()) } }
-    val actuators = remember { mutableStateListOf<ActuatorData>().apply { addAll(db.getActuators()) } }
+    val scope = rememberCoroutineScope()
+    val sensors = remember { mutableStateListOf<SensorData>() }
+    val actuators = remember { mutableStateListOf<ActuatorData>() }
+    LaunchedEffect(Unit) {
+        sensors.clear()
+        sensors.addAll(db.getSensors())
+        actuators.clear()
+        actuators.addAll(db.getActuators())
+    }
     var showSensors by remember { mutableStateOf(false) }
     var editSensor by remember { mutableStateOf<SensorData?>(null) }
 
@@ -278,7 +286,7 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
                     Text("Cambiar estado del sensor", fontSize = 13.sp, color = TextSecondary)
                     listOf("OK", "En mantención", "Error").forEach { estado ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable {
-                            db.setSensorState(s.id, estado)
+                            scope.launch { db.setSensorState(s.id, estado) }
                             val i = sensors.indexOfFirst { it.id == s.id }
                             if (i >= 0) sensors[i] = s.copy(estado = estado)
                             editSensor = null
@@ -369,7 +377,7 @@ private fun HomeScreen(openAlerts: () -> Unit, openQuarters: () -> Unit, openDet
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(a.nombre + if (a.activo) " (activo)" else " (apagado)", fontSize = 14.sp, color = TextPrimary)
                                 Switch(checked = a.activo, onCheckedChange = { on ->
-                                    db.setActuator(a.id, on)
+                                    scope.launch { db.setActuator(a.id, on) }
                                     actuators[i] = a.copy(activo = on)
                                 })
                             }
@@ -783,19 +791,21 @@ private fun HistoryScreen() {
     var selectedEvent by remember { mutableStateOf<HistoryEvent?>(null) }
     val context = LocalContext.current
     val db = remember { DatabaseHelper(context) }
+    val scope = rememberCoroutineScope()
     val userRole = remember { UserSession.getUserRole(context) }
 
-    val dbEvents = remember(selectedFilter) {
-        db.getAllAlerts().map {
-            HistoryEvent(
-                time = it["fecha"] ?: "",
-                title = it["tipo_evento"] ?: "Evento",
-                location = it["cuartel"] ?: "Desconocido",
-                dotColor = PrimaryGreen,
-                category = it["tipo_evento"] ?: "Alertas",
-                detail = it["observaciones"] ?: "Sin detalles"
-            )
-        }
+    var dbAlerts: List<Map<String, String>> by remember { mutableStateOf(emptyList()) }
+    LaunchedEffect(selectedFilter) { dbAlerts = db.getAllAlerts() }
+
+    val dbEvents = dbAlerts.map {
+        HistoryEvent(
+            time = it["fecha"] ?: "",
+            title = it["tipo_evento"] ?: "Evento",
+            location = it["cuartel"] ?: "Desconocido",
+            dotColor = PrimaryGreen,
+            category = it["tipo_evento"] ?: "Alertas",
+            detail = it["observaciones"] ?: "Sin detalles"
+        )
     }
 
     val mockEvents = listOf(
@@ -843,22 +853,17 @@ private fun HistoryScreen() {
             }
             LazyColumn(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filteredEvents) { event ->
-                    // Para permitir borrar, necesitamos el ID.
-                    // Nota: HistoryEvent es un mock simple, buscaremos el ID en la BD basándonos en el tiempo/título si es necesario,
-                    // pero lo ideal es que HistoryEvent tuviera el ID.
-                    // Como estamos refactorizando, vamos a pasar la acción de borrar.
                     HistoryItem(
                         event = event,
                         onClick = { selectedEvent = event },
                         onDelete = {
-                            // Buscamos el ID del reporte en la BD para borrarlo
-                            // Esto es una simplificación ya que allEvents ahora viene de la BD
-                            val all = db.getAllAlerts()
-                            val idToDelete = all.find { it["fecha"] == event.time && it["tipo_evento"] == event.title }?.get("id")?.toIntOrNull()
-                            if (idToDelete != null) {
-                                db.deleteAlert(idToDelete)
-                                Toast.makeText(context, "Reporte eliminado", Toast.LENGTH_SHORT).show()
-                                // Forzamos refresco (en una app real usaríamos StateFlow o ViewModel)
+                            scope.launch {
+                                val idToDelete = dbAlerts.find { it["fecha"] == event.time && it["tipo_evento"] == event.title }?.get("id")?.toIntOrNull()
+                                if (idToDelete != null) {
+                                    db.deleteAlert(idToDelete)
+                                    dbAlerts = db.getAllAlerts()
+                                    Toast.makeText(context, "Reporte eliminado", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         },
                         isAdmin = (userRole == Rol.GERENTE)
@@ -958,7 +963,9 @@ private fun ProfileScreen(onLogout: () -> Unit) {
 @Composable
 private fun SystemStatusScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val sensors = remember { DatabaseHelper(context).getSensors() }
+    val db = remember { DatabaseHelper(context) }
+    var sensors by remember { mutableStateOf<List<SensorData>>(emptyList()) }
+    LaunchedEffect(Unit) { sensors = db.getSensors() }
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = PrimaryGreen) }

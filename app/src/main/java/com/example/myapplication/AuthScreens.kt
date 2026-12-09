@@ -25,11 +25,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
     val context = LocalContext.current
     val db = remember { DatabaseHelper(context) }
+    val scope = rememberCoroutineScope()
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -74,16 +76,18 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                         if (username.isEmpty() || password.isEmpty()) {
                             Toast.makeText(context, "Complete todos los campos", Toast.LENGTH_SHORT).show()
                         } else {
-                            val userId = db.checkUser(username, UserSession.hashPassword(password))
-                            if (userId != -1) {
-                                val details = db.getUserDetails(userId)
-                                val role = details?.get("rol") ?: "Técnico"
-                                val fullName = details?.get("nombre") ?: "Usuario"
-                                val phone = details?.get("telefono") ?: ""
-                                UserSession.login(context, userId, username, role, fullName, phone)
-                                onLoginSuccess()
-                            } else {
-                                Toast.makeText(context, "Credenciales incorrectas", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                val userId = db.checkUser(username, UserSession.hashPassword(password))
+                                if (userId != -1) {
+                                    val details = db.getUserDetails(userId)
+                                    val role = details?.get("rol") ?: "Técnico"
+                                    val fullName = details?.get("nombre") ?: "Usuario"
+                                    val phone = details?.get("telefono") ?: ""
+                                    UserSession.login(context, userId, username, role, fullName, phone)
+                                    onLoginSuccess()
+                                } else {
+                                    Toast.makeText(context, "Credenciales incorrectas", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     },
@@ -108,6 +112,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
 fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
     val context = LocalContext.current
     val db = remember { DatabaseHelper(context) }
+    val scope = rememberCoroutineScope()
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -192,13 +197,15 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                         if (username.isEmpty() || password.isEmpty() || fullName.isEmpty()) {
                             Toast.makeText(context, "Complete los campos obligatorios", Toast.LENGTH_SHORT).show()
                         } else {
-                            val hashedPassword = UserSession.hashPassword(password)
-                            val result = db.registerUser(username, hashedPassword, fullName, role, phone)
-                            if (result != -1L) {
-                                Toast.makeText(context, "Cuenta creada exitosamente", Toast.LENGTH_SHORT).show()
-                                onBackToLogin()
-                            } else {
-                                Toast.makeText(context, "El usuario ya existe", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                val hashedPassword = UserSession.hashPassword(password)
+                                val result = db.registerUser(username, hashedPassword, fullName, role, phone)
+                                if (result != -1L) {
+                                    Toast.makeText(context, "Cuenta creada exitosamente", Toast.LENGTH_SHORT).show()
+                                    onBackToLogin()
+                                } else {
+                                    Toast.makeText(context, "El usuario ya existe o no hay conexión con el servidor", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     },

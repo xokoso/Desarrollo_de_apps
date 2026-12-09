@@ -1,211 +1,92 @@
 package com.example.myapplication
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Path
 
 data class SensorData(val id: Int, val nombre: String, val cuartel: String, val valor: String, val unidad: String, val estado: String)
 data class ActuatorData(val id: Int, val nombre: String, val activo: Boolean)
 
-class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+private data class LoginReq(val username: String, val password: String)
+private data class RegisterReq(val username: String, val password: String, val nombre: String, val rol: String, val telefono: String)
+private data class AlertReq(val cuartel: String, val tipo: String, val valor: String, val fecha: String, val obs: String)
+private data class EstadoReq(val estado: String)
+private data class ActivoReq(val activo: Boolean)
+private data class IdRes(val id: Long)
+private data class AffectedRes(val affected: Int)
+
+private interface Api {
+    @POST("register") suspend fun register(@Body r: RegisterReq): IdRes
+    @POST("login") suspend fun login(@Body r: LoginReq): IdRes
+    @GET("usuarios/{id}") suspend fun user(@Path("id") id: Int): Map<String, String>
+
+    @POST("alertas") suspend fun insertAlert(@Body r: AlertReq): IdRes
+    @GET("alertas") suspend fun alerts(): List<Map<String, String>>
+    @DELETE("alertas/{id}") suspend fun deleteAlert(@Path("id") id: Int): AffectedRes
+
+    @GET("sensores") suspend fun sensors(): List<SensorData>
+    @PUT("sensores/{id}") suspend fun setSensor(@Path("id") id: Int, @Body r: EstadoReq)
+    @GET("actuadores") suspend fun actuators(): List<ActuatorData>
+    @PUT("actuadores/{id}") suspend fun setActuator(@Path("id") id: Int, @Body r: ActivoReq)
+}
+
+@Suppress("UNUSED_PARAMETER")
+class DatabaseHelper(context: Context) {
 
     companion object {
-        private const val DATABASE_NAME = "AgroAlerta.db"
-        private const val DATABASE_VERSION = 2
-        const val TABLE_ALERTS = "alertas"
-        const val TABLE_USERS = "usuarios"
-        const val TABLE_SENSORS = "sensores"
-        const val TABLE_ACTUATORS = "actuadores"
+        // Emulador: 10.0.2.2 es tu PC. Celular real: pon la IP de tu PC, ej: http://192.168.1.50:3000/
+        private const val BASE_URL = "http://10.0.2.2:3000/"
 
-        // Columnas Alertas
-        const val COLUMN_ID = "id"
-        const val COLUMN_QUARTER = "cuartel"
-        const val COLUMN_TYPE = "tipo_evento"
-        const val COLUMN_VALUE = "valor"
-        const val COLUMN_DATE = "fecha"
-        const val COLUMN_OBSERVATIONS = "observaciones"
-
-        // Columnas Usuarios
-        const val USER_COLUMN_ID = "id"
-        const val USER_COLUMN_USERNAME = "username"
-        const val USER_COLUMN_PASSWORD = "password"
-        const val USER_COLUMN_NAME = "nombre_completo"
-        const val USER_COLUMN_ROLE = "rol"
-        const val USER_COLUMN_PHONE = "telefono"
-    }
-
-    override fun onCreate(db: SQLiteDatabase) {
-        val createTableAlerts = ("CREATE TABLE $TABLE_ALERTS ("
-                + "$COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT,"
-                + "$COLUMN_QUARTER TEXT,"
-                + "$COLUMN_TYPE TEXT,"
-                + "$COLUMN_VALUE TEXT,"
-                + "$COLUMN_DATE TEXT,"
-                + "$COLUMN_OBSERVATIONS TEXT)")
-
-        val createTableUsers = ("CREATE TABLE $TABLE_USERS ("
-                + "$USER_COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT,"
-                + "$USER_COLUMN_USERNAME TEXT UNIQUE,"
-                + "$USER_COLUMN_PASSWORD TEXT,"
-                + "$USER_COLUMN_NAME TEXT,"
-                + "$USER_COLUMN_ROLE TEXT,"
-                + "$USER_COLUMN_PHONE TEXT)")
-
-        db.execSQL(createTableAlerts)
-        db.execSQL(createTableUsers)
-        createDataTables(db)
-    }
-
-    // Tablas de sensores y actuadores, con datos de ejemplo iniciales
-    private fun createDataTables(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_SENSORS (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, cuartel TEXT, valor TEXT, unidad TEXT, estado TEXT)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_ACTUATORS (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT, activo INTEGER)")
-
-        val sensores = listOf(
-            listOf("Humedad suelo", "Norte", "71", "%", "OK"),
-            listOf("Humedad suelo", "Central", "68", "%", "OK"),
-            listOf("Humedad suelo", "Sur", "64", "%", "OK"),
-            listOf("Humedad suelo", "Poniente", "52", "%", "En mantención"),
-            listOf("Temperatura", "Norte", "2,1", "°C", "OK"),
-            listOf("Temperatura", "Central", "5,8", "°C", "OK"),
-            listOf("Temperatura", "Sur", "6,2", "°C", "OK"),
-            listOf("Temperatura", "Poniente", "5,4", "°C", "OK"),
-            listOf("Humedad relativa", "Predio", "45", "%", "OK"),
-            listOf("Radiación solar", "Predio", "182", " W/m²", "OK"),
-            listOf("Nivel de estanque", "Estanque", "78", "%", "OK"),
-            listOf("Caudal", "Principal", "12", " L/s", "OK"),
-            listOf("Caudal", "Poniente", "0", " L/s", "Error")
-        )
-        sensores.forEach { (n, c, v, u, e) ->
-            db.execSQL("INSERT INTO $TABLE_SENSORS (nombre, cuartel, valor, unidad, estado) VALUES (?,?,?,?,?)", arrayOf<Any>(n, c, v, u, e))
-        }
-        listOf("Bomba Principal" to 1, "Electroválvulas" to 1, "Anti-Heladas" to 0).forEach { (n, a) ->
-            db.execSQL("INSERT INTO $TABLE_ACTUATORS (nombre, activo) VALUES (?,?)", arrayOf<Any>(n, a))
+        private val api: Api by lazy {
+            Retrofit.Builder()
+                .baseUrl(BASE_URL)
+                .addConverterFactory(GsonConverterFactory.create())
+                .build()
+                .create(Api::class.java)
         }
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // De la versión 1 a la 2: se conservan los usuarios y se agregan teléfono, sensores y actuadores
-        if (oldVersion < 2) {
-            db.execSQL("ALTER TABLE $TABLE_USERS ADD COLUMN $USER_COLUMN_PHONE TEXT")
-            createDataTables(db)
-        }
-    }
+    // --- USUARIOS ---
 
-    // --- MÉTODOS DE USUARIOS ---
+    suspend fun registerUser(username: String, passwordHash: String, name: String, role: String, phone: String = ""): Long =
+        try { api.register(RegisterReq(username, passwordHash, name, role, phone)).id } catch (e: Exception) { -1L }
 
-    fun registerUser(username: String, passwordHash: String, name: String, role: String, phone: String = ""): Long {
-        val db = this.writableDatabase
-        val values = ContentValues().apply {
-            put(USER_COLUMN_USERNAME, username)
-            put(USER_COLUMN_PASSWORD, passwordHash)
-            put(USER_COLUMN_NAME, name)
-            put(USER_COLUMN_ROLE, role)
-            put(USER_COLUMN_PHONE, phone)
-        }
-        return db.insert(TABLE_USERS, null, values)
-    }
+    suspend fun checkUser(username: String, passwordHash: String): Int =
+        try { api.login(LoginReq(username, passwordHash)).id.toInt() } catch (e: Exception) { -1 }
 
-    fun checkUser(username: String, passwordHash: String): Int {
-        val db = this.readableDatabase
-        val cursor = db.rawQuery("SELECT $USER_COLUMN_ID FROM $TABLE_USERS WHERE $USER_COLUMN_USERNAME=? AND $USER_COLUMN_PASSWORD=?", arrayOf(username, passwordHash))
+    suspend fun getUserDetails(userId: Int): Map<String, String>? =
+        try { api.user(userId) } catch (e: Exception) { null }
 
-        var userId = -1
-        if (cursor.moveToFirst()) {
-            userId = cursor.getInt(0)
-        }
-        cursor.close()
-        return userId
-    }
+    // --- ALERTAS ---
 
-    fun getUserDetails(userId: Int): Map<String, String>? {
-        val db = this.readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_USERS WHERE $USER_COLUMN_ID=?", arrayOf(userId.toString()))
+    suspend fun insertAlert(quarter: String, type: String, value: String, date: String, obs: String): Long =
+        try { api.insertAlert(AlertReq(quarter, type, value, date, obs)).id } catch (e: Exception) { -1L }
 
-        var userMap: Map<String, String>? = null
-        if (cursor.moveToFirst()) {
-            userMap = mutableMapOf(
-                "username" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_USERNAME)),
-                "nombre" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_NAME)),
-                "rol" to cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_ROLE)),
-                "telefono" to (cursor.getString(cursor.getColumnIndexOrThrow(USER_COLUMN_PHONE)) ?: "")
-            )
-        }
-        cursor.close()
-        return userMap
-    }
+    suspend fun getAllAlerts(): List<Map<String, String>> =
+        try { api.alerts() } catch (e: Exception) { emptyList() }
 
-    // Función para insertar un nuevo reporte
-    fun insertAlert(quarter: String, type: String, value: String, date: String, obs: String): Long {
-        val db = this.writableDatabase
-        val values = ContentValues().apply {
-            put(COLUMN_QUARTER, quarter)
-            put(COLUMN_TYPE, type)
-            put(COLUMN_VALUE, value)
-            put(COLUMN_DATE, date)
-            put(COLUMN_OBSERVATIONS, obs)
-        }
-        return db.insert(TABLE_ALERTS, null, values)
-    }
-
-    // Función para obtener todos los reportes guardados
-    fun getAllAlerts(): List<Map<String, String>> {
-        val list = mutableListOf<Map<String, String>>()
-        val db = this.readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_ALERTS ORDER BY id DESC", null)
-
-        if (cursor.moveToFirst()) {
-            do {
-                val map = mutableMapOf<String, String>()
-                map[COLUMN_ID] = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_ID))
-                map[COLUMN_QUARTER] = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_QUARTER))
-                map[COLUMN_TYPE] = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_TYPE))
-                map[COLUMN_VALUE] = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_VALUE))
-                map[COLUMN_DATE] = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_DATE))
-                map[COLUMN_OBSERVATIONS] = cursor.getString(cursor.getColumnIndexOrThrow(COLUMN_OBSERVATIONS))
-                list.add(map)
-            } while (cursor.moveToNext())
-        }
-        cursor.close()
-        return list
-    }
-
-    // Función para eliminar un reporte
-    fun deleteAlert(id: Int): Int {
-        val db = this.writableDatabase
-        return db.delete(TABLE_ALERTS, "$COLUMN_ID=?", arrayOf(id.toString()))
-    }
+    suspend fun deleteAlert(id: Int): Int =
+        try { api.deleteAlert(id).affected } catch (e: Exception) { 0 }
 
     // --- SENSORES Y ACTUADORES ---
 
-    fun getSensors(): List<SensorData> {
-        val list = mutableListOf<SensorData>()
-        val cursor = this.readableDatabase.rawQuery("SELECT id, nombre, cuartel, valor, unidad, estado FROM $TABLE_SENSORS ORDER BY id", null)
-        while (cursor.moveToNext()) {
-            list.add(SensorData(cursor.getInt(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4), cursor.getString(5)))
-        }
-        cursor.close()
-        return list
+    suspend fun getSensors(): List<SensorData> =
+        try { api.sensors() } catch (e: Exception) { emptyList() }
+
+    suspend fun setSensorState(id: Int, estado: String) {
+        try { api.setSensor(id, EstadoReq(estado)) } catch (e: Exception) { }
     }
 
-    fun setSensorState(id: Int, estado: String) {
-        val values = ContentValues().apply { put("estado", estado) }
-        this.writableDatabase.update(TABLE_SENSORS, values, "id=?", arrayOf(id.toString()))
-    }
+    suspend fun getActuators(): List<ActuatorData> =
+        try { api.actuators() } catch (e: Exception) { emptyList() }
 
-    fun getActuators(): List<ActuatorData> {
-        val list = mutableListOf<ActuatorData>()
-        val cursor = this.readableDatabase.rawQuery("SELECT id, nombre, activo FROM $TABLE_ACTUATORS ORDER BY id", null)
-        while (cursor.moveToNext()) {
-            list.add(ActuatorData(cursor.getInt(0), cursor.getString(1), cursor.getInt(2) == 1))
-        }
-        cursor.close()
-        return list
-    }
-
-    fun setActuator(id: Int, activo: Boolean) {
-        val values = ContentValues().apply { put("activo", if (activo) 1 else 0) }
-        this.writableDatabase.update(TABLE_ACTUATORS, values, "id=?", arrayOf(id.toString()))
+    suspend fun setActuator(id: Int, activo: Boolean) {
+        try { api.setActuator(id, ActivoReq(activo)) } catch (e: Exception) { }
     }
 }

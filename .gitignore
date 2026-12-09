@@ -13,3 +13,15 @@
 .externalNativeBuild
 .cxx
 local.properties
+AgroAlerta.db
+local.properties
+.gradle/
+build/
+.idea/
+.kotlin/
+AgroAlerta.db
+local.properties
+.gradle/
+build/
+.idea/
+.kotlin/

@@ -10,8 +10,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,40 +19,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.*
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun FormScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val db = remember { DatabaseHelper(context) }
+    val scope = rememberCoroutineScope()
 
     // Estados para los campos del formulario
     var selectedQuarter by remember { mutableStateOf("") }
     var eventType by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var observations by remember { mutableStateOf("") }
-    var showDialog by remember { mutableStateOf(false) }
 
     val quarters = listOf("Cuartel Norte", "Cuartel Central", "Cuartel Sur", "Cuartel Poniente")
     val eventTypes = listOf("Riesgo de Helada", "Caudal Irregular", "Nivel de Estanque", "Fallo de Sensor", "Otro")
-
-    if (showDialog) {
-        AlertDialog(
-            onDismissRequest = { showDialog = false },
-            title = { Text("Éxito") },
-            text = { Text("Reporte creado correctamente") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDialog = false
-                    onBack()
-                }) {
-                    Text("Aceptar")
-                }
-            }
-        )
-    }
 
     Column(modifier = Modifier.fillMaxSize().background(ScreenBackground).verticalScroll(rememberScrollState())) {
         // Header
@@ -146,7 +130,16 @@ fun FormScreen(onBack: () -> Unit) {
                     if (selectedQuarter.isEmpty() || eventType.isEmpty() || value.isEmpty()) {
                         Toast.makeText(context, "Por favor complete los campos obligatorios", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, "Funcionalidad segura: esta acción no guarda datos", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val fecha = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+                            val result = db.insertAlert(selectedQuarter, eventType, value, fecha, observations)
+                            if (result != -1L) {
+                                Toast.makeText(context, "Reporte guardado", Toast.LENGTH_SHORT).show()
+                                onBack()
+                            } else {
+                                Toast.makeText(context, "No se pudo guardar. Revise la conexión con el servidor", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
