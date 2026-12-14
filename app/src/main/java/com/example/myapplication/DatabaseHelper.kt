@@ -41,7 +41,7 @@ class DatabaseHelper(context: Context) {
 
     companion object {
         // Emulador: 10.0.2.2 es tu PC. Celular real: pon la IP de tu PC, ej: http://192.168.1.50:3000/
-        private const val BASE_URL = "http://10.0.2.2:3000/"
+        private const val BASE_URL = "http://localhost:3000/"
 
         private val api: Api by lazy {
             Retrofit.Builder()

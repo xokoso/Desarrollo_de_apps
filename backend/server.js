@@ -4,6 +4,7 @@ const mysql = require('mysql2/promise');
 
 const app = express();
 app.use(express.json());
+app.use((req, res, next) => { console.log(req.method, req.url, JSON.stringify(req.body)); next(); });
 
 const db = mysql.createPool({
   host: 'localhost',

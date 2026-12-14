@@ -1,18 +1,25 @@
 package com.example.myapplication
 
+import android.app.Activity
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.example.myapplication.network.GoogleSignInHelper
+import com.example.myapplication.network.PermissionHelper
+import com.example.myapplication.network.RetrofitClient
+import com.example.myapplication.network.UserData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,8 +43,62 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
+    // Configurar Google Sign-In
+    val googleHelper = remember { GoogleSignInHelper(context) }
+    val permissionHelper = remember { PermissionHelper(context) }
+
+    // Launcher para el resultado de Google
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                googleHelper.handleSignInResult(result.data)
+                    .onSuccess { userData ->
+                        // Guardar en MySQL vía API (si falla, se continúa con el login local)
+                        guardarUsuarioEnMySQL(userData)
+
+                        // Guardar sesión local
+                        UserSession.login(
+                            context,
+                            userData.uid.hashCode(), // ID temporal
+                            userData.email ?: "google_user",
+                            "Técnico", // Rol por defecto para usuarios Google
+                            userData.name ?: "Usuario Google",
+                            userData.phone ?: ""
+                        )
+                        onLoginSuccess()
+                    }
+                    .onFailure { error ->
+                        Toast.makeText(
+                            context,
+                            "Error: ${error.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+            }
+        }
+    }
+
+    fun signInWithGoogle() {
+        // Verificar permisos primero
+        if (permissionHelper.hasAllPermissions()) {
+            googleSignInLauncher.launch(googleHelper.getSignInIntent())
+        } else {
+            permissionHelper.requestPermissions(context as Activity)
+            // Nota: el usuario deberá hacer clic de nuevo después de aceptar los permisos
+            Toast.makeText(
+                context,
+                "Por favor acepta los permisos y vuelve a intentar",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     Column(
-        modifier = Modifier.fillMaxSize().background(ScreenBackground),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ScreenBackground),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -47,11 +108,16 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
         Spacer(modifier = Modifier.height(32.dp))
 
         Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = CardBackground)
         ) {
-            Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
@@ -91,11 +157,27 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Iniciar Sesión", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = { signInWithGoogle() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LightGreenBg,
+                        contentColor = PrimaryGreen
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Continuar con Google", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -123,7 +205,10 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
     val roles = listOf("Supervisor", "Técnico", "Gerente")
 
     Column(
-        modifier = Modifier.fillMaxSize().background(ScreenBackground).verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ScreenBackground)
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -133,11 +218,16 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
         Spacer(modifier = Modifier.height(32.dp))
 
         Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = CardBackground)
         ) {
-            Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 OutlinedTextField(
                     value = fullName,
                     onValueChange = { fullName = it },
@@ -176,7 +266,10 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                 )
 
                 Text("Rol de Usuario", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextPrimary)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     roles.forEach { r ->
                         Box(
                             modifier = Modifier
@@ -204,12 +297,18 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                                     Toast.makeText(context, "Cuenta creada exitosamente", Toast.LENGTH_SHORT).show()
                                     onBackToLogin()
                                 } else {
-                                    Toast.makeText(context, "El usuario ya existe o no hay conexión con el servidor", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        "El usuario ya existe o no hay conexión con el servidor",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryGreen),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -223,5 +322,22 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
         TextButton(onClick = onBackToLogin) {
             Text("Ya tengo cuenta. Iniciar sesión", color = PrimaryGreen, fontWeight = FontWeight.Medium)
         }
+    }
+}
+
+// Función auxiliar para guardar usuario en MySQL
+private suspend fun guardarUsuarioEnMySQL(userData: GoogleSignInHelper.FirebaseUserData) {
+    try {
+        RetrofitClient.instance.saveUser(
+            UserData(
+                email = userData.email,
+                name = userData.name,
+                firebase_uid = userData.uid,
+                phone = userData.phone
+            )
+        )
+    } catch (e: Exception) {
+        // Si falla el servidor, igual permitimos el login local
+        println("Error al guardar en servidor: ${e.message}")
     }
 }
