@@ -32,17 +32,18 @@ import com.example.myapplication.network.RetrofitClient
 import com.example.myapplication.network.UserData
 import kotlinx.coroutines.launch
 
+// Pantalla de inicio de sesión; llamada desde MainActivity.kt (línea 285)
 @Composable
 fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
     val context = LocalContext.current
-    val db = remember { DatabaseHelper(context) }
+    val db = remember { DatabaseHelper(context) } // Conecta con DatabaseHelper.kt (línea 44)
     val scope = rememberCoroutineScope()
 
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
     val googleHelper = remember { GoogleSignInHelper(context) }
-
+    // Recibe el resultado del intent de Google Sign-In, guarda el usuario y abre la sesión
     val googleSignInLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -70,7 +71,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                             fullName = details?.get("nombre") ?: fullName,
                             phone = details?.get("telefono") ?: phone
                         )
-                        onLoginSuccess()
+                        onLoginSuccess() //te lleva al main
                     }
                     .onFailure { error ->
                         Log.e("GoogleSignIn", "Error al procesar resultado de Google", error)
@@ -90,7 +91,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
             ).show()
         }
     }
-
+    //selector de cuentas de google
     fun signInWithGoogle() {
         try {
             googleSignInLauncher.launch(googleHelper.getSignInIntent())
@@ -103,7 +104,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
             ).show()
         }
     }
-
+    //ui de logueo con google
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -145,7 +146,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true
                 )
-
+// Valida credenciales en backend vía DatabaseHelper.kt (líneas 63 y 65) y hashea con UserSession.kt (línea 27)
                 Button(
                     onClick = {
                         if (username.isEmpty() || password.isEmpty()) {
@@ -174,7 +175,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
                 ) {
                     Text("Iniciar Sesión", color = Color.White, fontWeight = FontWeight.Bold)
                 }
-
+// Botón de acceso con Google
                 Button(
                     onClick = { signInWithGoogle() },
                     modifier = Modifier
@@ -192,13 +193,13 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-
+// Navega a RegisterScreen vía callback de MainActivity.kt (línea 290)
         TextButton(onClick = onNavigateToRegister) {
             Text("¿No tienes cuenta? Regístrate aquí", color = PrimaryGreen, fontWeight = FontWeight.Medium)
         }
     }
 }
-
+// Pantalla de registro de usuario; llamada desde MainActivity.kt (línea 294)
 @Composable
 fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
     val context = LocalContext.current
@@ -273,7 +274,7 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                     leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = PrimaryGreen) },
                     singleLine = true
                 )
-
+// Selector de rol para el nuevo usuario
                 Text("Rol de Usuario", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = TextPrimary)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -293,7 +294,7 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
                         }
                     }
                 }
-
+// Envía el registro con contraseña hasheada (UserSession.kt, línea 27) vía DatabaseHelper.kt (línea 60)
                 Button(
                     onClick = {
                         if (username.isEmpty() || password.isEmpty() || fullName.isEmpty()) {
@@ -333,7 +334,7 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
         }
     }
 }
-
+// Sincroniza datos de usuario Google con el backend mediante RetrofitClient (retro facilita conexion a la api)
 private suspend fun guardarUsuarioEnMySQL(userData: GoogleSignInHelper.FirebaseUserData) {
     try {
         RetrofitClient.instance.saveUser(

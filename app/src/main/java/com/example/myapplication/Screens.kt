@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // ==================== HOME SCREEN ====================
+// Panel principal; invocado desde MainActivity.kt (línea 302)
 @Composable
 fun HomeScreen(
     openAlerts: () -> Unit,
@@ -34,7 +35,7 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScreenBackground)
+            .background(ScreenBackground) // MainActivity.kt (línea 28)
             .padding(16.dp)
     ) {
         Text(
@@ -51,7 +52,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Tarjetas de resumen
+        // Fila superior de tarjetas KPI (HomeCard definido en la línea 117)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -62,7 +63,7 @@ fun HomeScreen(
                 value = "3",
                 icon = Icons.Default.Notifications,
                 color = CriticalRed,
-                onClick = openAlerts
+                onClick = openAlerts // MainActivity.kt (línea 303)
             )
             HomeCard(
                 modifier = Modifier.weight(1f),
@@ -70,12 +71,13 @@ fun HomeScreen(
                 value = "4",
                 icon = Icons.Default.Place,
                 color = PrimaryGreen,
-                onClick = openQuarters
+                onClick = openQuarters // MainActivity.kt (línea 306)
             )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Fila inferior de tarjetas KPI
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -86,7 +88,7 @@ fun HomeScreen(
                 value = "12",
                 icon = Icons.Default.Settings,
                 color = WarningAmber,
-                onClick = openDetail
+                onClick = openDetail // MainActivity.kt (línea 309)
             )
             HomeCard(
                 modifier = Modifier.weight(1f),
@@ -94,7 +96,7 @@ fun HomeScreen(
                 value = "OK",
                 icon = Icons.Default.CheckCircle,
                 color = PrimaryGreen,
-                onClick = openSystem
+                onClick = openSystem // MainActivity.kt (línea 312)
             )
         }
 
@@ -109,6 +111,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Elementos de acceso rápido (QuickAccessItem definido en la línea 150)
         QuickAccessItem(
             title = "Ver alertas activas",
             subtitle = "3 alertas sin revisar",
@@ -130,6 +133,7 @@ fun HomeScreen(
     }
 }
 
+// Tarjeta métrica reutilizable usada en HomeScreen (líneas 56, 65, 78 y 87)
 @Composable
 private fun HomeCard(
     modifier: Modifier = Modifier,
@@ -169,6 +173,7 @@ private fun HomeCard(
     }
 }
 
+// Fila de acceso rápido usada en HomeScreen (líneas 100, 106 y 112)
 @Composable
 private fun QuickAccessItem(
     title: String,
@@ -209,6 +214,7 @@ private fun QuickAccessItem(
 }
 
 // ==================== ALERTS SCREEN ====================
+// Lista de AlertData (MainActivity.kt, línea 38); invocada desde MainActivity.kt (línea 317)
 @Composable
 fun AlertsScreen(
     alerts: List<AlertData>,
@@ -235,20 +241,22 @@ fun AlertsScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // Renderiza cada alerta usando AlertCard (línea 223)
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(alerts) { alert ->
                 AlertCard(
                     alert = alert,
-                    onMarkReviewed = { onMarkReviewed(alert.id) },
-                    onClick = openDetail
+                    onMarkReviewed = { onMarkReviewed(alert.id) }, // MainActivity.kt (línea 320)
+                    onClick = openDetail // MainActivity.kt (línea 329)
                 )
             }
         }
     }
 }
 
+// Tarjeta individual de alerta usada en AlertsScreen (línea 212)
 @Composable
 private fun AlertCard(
     alert: AlertData,
@@ -323,6 +331,7 @@ private fun AlertCard(
 }
 
 // ==================== QUARTERS SCREEN ====================
+// Lista de cuarteles; invocada desde MainActivity.kt (línea 333)
 @Composable
 fun QuartersScreen(
     onSelectQuarter: () -> Unit
@@ -361,7 +370,7 @@ fun QuartersScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelectQuarter() },
+                        .clickable { onSelectQuarter() }, // MainActivity.kt (línea 335)
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = CardBackground)
                 ) {
@@ -393,6 +402,7 @@ fun QuartersScreen(
 }
 
 // ==================== QUARTER DETAIL SCREEN ====================
+// Detalle del cuartel y sensores; invocado desde MainActivity.kt (línea 338)
 @Composable
 fun QuarterDetailScreen(
     onBack: () -> Unit
@@ -402,7 +412,7 @@ fun QuarterDetailScreen(
             .fillMaxSize()
             .background(ScreenBackground)
     ) {
-        // Header
+        // Barra superior con retorno a Quarters en MainActivity.kt (línea 339)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -442,6 +452,7 @@ fun QuarterDetailScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            // Filas de métricas mediante DetailItem (línea 405)
             DetailItem("Temperatura", "2.1°C", CriticalRed)
             DetailItem("Humedad", "78%", PrimaryGreen)
             DetailItem("Caudal", "-32%", WarningAmber)
@@ -458,6 +469,7 @@ fun QuarterDetailScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            // Filas de sensores mediante SensorItem (línea 419)
             SensorItem("Sensor T-01", "Temperatura", true)
             SensorItem("Sensor H-01", "Humedad", true)
             SensorItem("Sensor C-01", "Caudal", false)
@@ -465,6 +477,7 @@ fun QuarterDetailScreen(
     }
 }
 
+// Fila etiqueta/valor con divisor usada en QuarterDetailScreen (líneas 385-388)
 @Composable
 private fun DetailItem(label: String, value: String, color: Color) {
     Row(
@@ -479,6 +492,7 @@ private fun DetailItem(label: String, value: String, color: Color) {
     HorizontalDivider(color = Color.LightGray, thickness = 0.5.dp)
 }
 
+// Fila de estado de sensor usada en QuarterDetailScreen (líneas 398-400)
 @Composable
 private fun SensorItem(name: String, type: String, active: Boolean) {
     Row(
@@ -507,6 +521,7 @@ private fun SensorItem(name: String, type: String, active: Boolean) {
 }
 
 // ==================== HISTORY SCREEN ====================
+// Historial de eventos; invocado desde MainActivity.kt (línea 342)
 @Composable
 fun HistoryScreen() {
     val history = listOf(
@@ -568,6 +583,7 @@ fun HistoryScreen() {
 }
 
 // ==================== PROFILE SCREEN ====================
+// Perfil de usuario y cierre de sesión; invocado desde MainActivity.kt (línea 343)
 @Composable
 fun ProfileScreen(
     onLogout: () -> Unit
@@ -583,7 +599,7 @@ fun ProfileScreen(
     ) {
         Spacer(modifier = Modifier.height(32.dp))
 
-        // Avatar
+        // Avatar circular
         Box(
             modifier = Modifier
                 .size(100.dp)
@@ -601,6 +617,7 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        // Lee datos guardados en UserSession.kt (líneas 56, 61, 52 y 59-60)
         Text(
             UserSession.getFullName(context) ?: "Usuario",
             fontSize = 22.sp,
@@ -624,7 +641,7 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
 
-        // Info adicional
+        // Tarjeta con teléfono e ID mediante ProfileInfoItem (línea 562)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
@@ -638,6 +655,7 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
 
+        // Dispara logout en MainActivity.kt (línea 344)
         Button(
             onClick = onLogout,
             modifier = Modifier
@@ -653,6 +671,7 @@ fun ProfileScreen(
     }
 }
 
+// Fila etiqueta/valor usada en ProfileScreen (líneas 541-542)
 @Composable
 private fun ProfileInfoItem(label: String, value: String) {
     Row(
@@ -667,6 +686,7 @@ private fun ProfileInfoItem(label: String, value: String) {
 }
 
 // ==================== SYSTEM STATUS SCREEN ====================
+// Estado general del sistema; invocado desde MainActivity.kt (línea 351)
 @Composable
 fun SystemStatusScreen(
     onBack: () -> Unit
@@ -676,7 +696,7 @@ fun SystemStatusScreen(
             .fillMaxSize()
             .background(ScreenBackground)
     ) {
-        // Header
+        // Barra superior con retorno a Home en MainActivity.kt (línea 352)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -702,7 +722,7 @@ fun SystemStatusScreen(
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            // Estado general
+            // Banner de estado operativo
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -736,7 +756,7 @@ fun SystemStatusScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Detalles
+            // Detalles de red, sensores, sincronización y versión mediante StatusItem (línea 635)
             StatusItem("Conexión a servidor", "Activa", PrimaryGreen)
             StatusItem("Sensores en línea", "11 de 12", WarningAmber)
             StatusItem("Última sincronización", "Hoy, 06:45", TextSecondary)
@@ -745,6 +765,7 @@ fun SystemStatusScreen(
     }
 }
 
+// Fila de estado con divisor usada en SystemStatusScreen (líneas 623-626)
 @Composable
 private fun StatusItem(label: String, value: String, color: Color) {
     Row(

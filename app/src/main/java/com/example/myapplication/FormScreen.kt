@@ -33,6 +33,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+// Envía SMS directo (requiere permiso SEND_SMS solicitado en MainActivity.kt, líneas 82-98 y línea 108)
 private fun sendDirectSms(context: Context, phone: String, message: String) {
     if (phone.isBlank()) {
         Toast.makeText(context, "El usuario no tiene teléfono registrado", Toast.LENGTH_SHORT).show()
@@ -56,6 +57,7 @@ private fun sendDirectSms(context: Context, phone: String, message: String) {
     }
 }
 
+// Inicia llamada telefónica directa (requiere CALL_PHONE solicitado en MainActivity.kt, líneas 82-98 y línea 115)
 private fun makeDirectCall(context: Context, phone: String) {
     if (phone.isBlank()) {
         Toast.makeText(context, "El usuario no tiene teléfono registrado", Toast.LENGTH_SHORT).show()
@@ -69,16 +71,16 @@ private fun makeDirectCall(context: Context, phone: String) {
     }
 }
 
+// Pantalla de registro de reportes/alertas; llamada desde MainActivity.kt (línea 356)
 @Composable
 fun FormScreen(
     onBack: () -> Unit,
     phone: String = ""
 ) {
     val context = LocalContext.current
-    val db = remember { DatabaseHelper(context) }
+    val db = remember { DatabaseHelper(context) } // Conecta con DatabaseHelper.kt (línea 44)
     val scope = rememberCoroutineScope()
 
-    // Estados para los campos del formulario
     var selectedQuarter by remember { mutableStateOf("") }
     var eventType by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
@@ -92,7 +94,7 @@ fun FormScreen(
         Observaciones: ${observations.ifBlank { "Sin observaciones" }}
     """.trimIndent()
 
-    // Permiso para enviar SMS
+    // Lanza sendDirectSms (línea 28) si se otorga SEND_SMS
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -100,7 +102,7 @@ fun FormScreen(
         else Toast.makeText(context, "Permiso de SMS denegado", Toast.LENGTH_SHORT).show()
     }
 
-    // Permiso para realizar llamadas
+    // Lanza makeDirectCall (línea 53) si se otorga CALL_PHONE
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -126,10 +128,10 @@ fun FormScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ScreenBackground)
+            .background(ScreenBackground) // MainActivity.kt (línea 28)
             .verticalScroll(rememberScrollState())
     ) {
-        // Header
+        // Barra superior con botón volver hacia MainActivity.kt (línea 357)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -173,7 +175,7 @@ fun FormScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Selección de Cuartel
+            // Selección de cuartel
             Text(
                 "Cuartel",
                 fontWeight = FontWeight.Medium,
@@ -214,7 +216,7 @@ fun FormScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Tipo de Evento
+            // Selección de tipo de evento
             Text(
                 "Tipo de Evento",
                 fontWeight = FontWeight.Medium,
@@ -252,7 +254,7 @@ fun FormScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Valor de la lectura
+            // Campo de valor medido
             OutlinedTextField(
                 value = value,
                 onValueChange = { value = it },
@@ -267,7 +269,7 @@ fun FormScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Observaciones
+            // Campo de observaciones
             OutlinedTextField(
                 value = observations,
                 onValueChange = { observations = it },
@@ -283,14 +285,14 @@ fun FormScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Botones de SMS y llamada
+            // Acciones rápidas de SMS y llamada
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = {
-                        smsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
+                        smsPermissionLauncher.launch(Manifest.permission.SEND_SMS) // Línea 108
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -299,7 +301,7 @@ fun FormScreen(
 
                 OutlinedButton(
                     onClick = {
-                        callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                        callPermissionLauncher.launch(Manifest.permission.CALL_PHONE) // Línea 115
                     },
                     modifier = Modifier.weight(1f)
                 ) {
@@ -309,7 +311,7 @@ fun FormScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Botón Guardar
+            // Envía la alerta a la API vía DatabaseHelper.kt (línea 71) y regresa por onBack
             Button(
                 onClick = {
                     if (selectedQuarter.isEmpty() || eventType.isEmpty() || value.isEmpty()) {
@@ -340,7 +342,7 @@ fun FormScreen(
                                     Toast.LENGTH_SHORT
                                 ).show()
 
-                                onBack()
+                                onBack() // MainActivity.kt (línea 357)
                             } else {
                                 Toast.makeText(
                                     context,

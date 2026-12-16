@@ -43,6 +43,7 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 
+// Paleta de colores global usada en AuthScreens.kt, FormScreen.kt y Screens.kt
 val PrimaryGreen = Color(0xFF1E5642)
 val LightGreenBg = Color(0xFFEBF3EF)
 val ScreenBackground = Color(0xFFF6F8F7)
@@ -54,6 +55,7 @@ val CriticalRedBg = Color(0xFFFDF0ED)
 val WarningAmber = Color(0xFFE67E22)
 val WarningAmberBg = Color(0xFFFEF5ED)
 
+// Modelo de alerta en memoria; se pasa a AlertsScreen en Screens.kt (línea 187)
 data class AlertData(
     val id: Int,
     val title: String,
@@ -67,6 +69,7 @@ data class AlertData(
     var isReviewed: Boolean = false
 )
 
+// Catálogo de rutas/pantallas controladas por el estado `screen` en FrutisMonitorApp (línea 134)
 enum class Screen(val label: String, val icon: ImageVector, val badgeCount: Int = 0) {
     Login("Login", Icons.Default.Lock),
     Register("Registro", Icons.Default.PersonAdd),
@@ -80,6 +83,7 @@ enum class Screen(val label: String, val icon: ImageVector, val badgeCount: Int 
     Form("Formulario", Icons.Default.Add)
 }
 
+// Filtra las pestañas visibles según el enum Rol definido en UserSession.kt (línea 9)
 private fun allowedScreens(rol: Rol): List<Screen> = when (rol) {
     Rol.TECNICO -> listOf(
         Screen.Home,
@@ -95,8 +99,10 @@ private fun allowedScreens(rol: Rol): List<Screen> = when (rol) {
     )
 }
 
+// Actividad principal: solicita permisos runtime y monta el árbol Compose
 class MainActivity : ComponentActivity() {
 
+    // Permisos usados en FormScreen.kt (líneas 28, 52, 108 y 115)
     private val initialPermissions = arrayOf(
         Manifest.permission.SEND_SMS,
         Manifest.permission.CALL_PHONE
@@ -109,7 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-
+        // Verifica y pide permisos faltantes al iniciar la actividad
         val missingPermissions = initialPermissions.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -119,16 +125,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                FrutisMonitorApp()
+                FrutisMonitorApp() // Conecta con el composable raíz en la línea 124
             }
         }
     }
 }
 
+// Contenedor principal de sesión, navegación y estado de alertas
 @Composable
 private fun FrutisMonitorApp() {
     val context = LocalContext.current
 
+    // Lee estado de sesión desde UserSession.kt (líneas 62 y 48)
     var isLoggedIn by remember {
         mutableStateOf(UserSession.isLoggedIn(context))
     }
@@ -154,6 +162,7 @@ private fun FrutisMonitorApp() {
         Screen.Form
     )
 
+    // Fuerza Login/Register si no hay sesión activa; si el rol no permite la vista, vuelve a Home
     val current = when {
         !isLoggedIn -> if (screen == Screen.Register) {
             Screen.Register
@@ -164,6 +173,7 @@ private fun FrutisMonitorApp() {
         else -> Screen.Home
     }
 
+    // Mantiene resaltada la pestaña Inicio cuando se abre una subvista sin tab propia
     val selectedNavigation =
         if (
             current == Screen.Detail ||
@@ -175,6 +185,7 @@ private fun FrutisMonitorApp() {
             current
         }
 
+    // Lista inicial de alertas de ejemplo en memoria
     var alerts by remember {
         mutableStateOf(
             listOf(
@@ -217,6 +228,7 @@ private fun FrutisMonitorApp() {
 
     Scaffold(
         containerColor = ScreenBackground,
+        // Barra inferior oculta en Login, Register y Form
         bottomBar = {
             if (
                 current != Screen.Login &&
@@ -274,6 +286,7 @@ private fun FrutisMonitorApp() {
                 }
             }
         },
+        // Botón flotante en Home que abre FormScreen.kt (línea 79)
         floatingActionButton = {
             if (current == Screen.Home) {
                 FloatingActionButton(
@@ -296,8 +309,9 @@ private fun FrutisMonitorApp() {
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            // Router de pantallas que conecta cada Screen con su composable correspondiente
             when (current) {
-                Screen.Login -> LoginScreen(
+                Screen.Login -> LoginScreen( // Conecta con AuthScreens.kt (línea 34)
                     onLoginSuccess = {
                         refreshSession()
                         screen = Screen.Home
@@ -306,7 +320,7 @@ private fun FrutisMonitorApp() {
                         screen = Screen.Register
                     }
                 )
-                Screen.Register -> RegisterScreen(
+                Screen.Register -> RegisterScreen( // Conecta con AuthScreens.kt (línea 183)
                     onRegisterSuccess = {
                         screen = Screen.Login
                     },
@@ -314,7 +328,7 @@ private fun FrutisMonitorApp() {
                         screen = Screen.Login
                     }
                 )
-                Screen.Home -> HomeScreen(
+                Screen.Home -> HomeScreen( // Conecta con Screens.kt (línea 24)
                     openAlerts = {
                         screen = Screen.Alerts
                     },
@@ -328,7 +342,7 @@ private fun FrutisMonitorApp() {
                         screen = Screen.SystemStatus
                     }
                 )
-                Screen.Alerts -> AlertsScreen(
+                Screen.Alerts -> AlertsScreen( // Conecta con Screens.kt (línea 187)
                     alerts = alerts,
                     onMarkReviewed = { id ->
                         alerts = alerts.map {
@@ -343,34 +357,34 @@ private fun FrutisMonitorApp() {
                         screen = Screen.Detail
                     }
                 )
-                Screen.Quarters -> QuartersScreen(
+                Screen.Quarters -> QuartersScreen( // Conecta con Screens.kt (línea 285)
                     onSelectQuarter = {
                         screen = Screen.Detail
                     }
                 )
-                Screen.Detail -> QuarterDetailScreen(
+                Screen.Detail -> QuarterDetailScreen( // Conecta con Screens.kt (línea 341)
                     onBack = {
                         screen = Screen.Quarters
                     }
                 )
-                Screen.History -> HistoryScreen()
-                Screen.Profile -> ProfileScreen(
+                Screen.History -> HistoryScreen() // Conecta con Screens.kt (línea 444)
+                Screen.Profile -> ProfileScreen( // Conecta con Screens.kt (línea 492)
                     onLogout = {
-                        UserSession.logout(context)
+                        UserSession.logout(context) // Conecta con UserSession.kt (línea 44)
                         refreshSession()
                         screen = Screen.Login
                     }
                 )
-                Screen.SystemStatus -> SystemStatusScreen(
+                Screen.SystemStatus -> SystemStatusScreen( // Conecta con Screens.kt (línea 575)
                     onBack = {
                         screen = Screen.Home
                     }
                 )
-                Screen.Form -> FormScreen(
+                Screen.Form -> FormScreen( // Conecta con FormScreen.kt (línea 79)
                     onBack = {
                         screen = Screen.Home
                     },
-                    phone = UserSession.getPhone(context)
+                    phone = UserSession.getPhone(context) // Conecta con UserSession.kt (línea 60)
                 )
             }
         }
