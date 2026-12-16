@@ -1,13 +1,10 @@
 package com.example.myapplication
 
 import android.app.Activity
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import com.example.myapplication.network.GoogleSignInHelper
-import com.example.myapplication.network.PermissionHelper
-import com.example.myapplication.network.RetrofitClient
-import com.example.myapplication.network.UserData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -29,9 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.network.GoogleSignInHelper
+import com.example.myapplication.network.RetrofitClient
+import com.example.myapplication.network.UserData
 import kotlinx.coroutines.launch
 
 @Composable
@@ -43,11 +41,8 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
-    // Configurar Google Sign-In
     val googleHelper = remember { GoogleSignInHelper(context) }
-    val permissionHelper = remember { PermissionHelper(context) }
 
-    // Launcher para el resultado de Google
     val googleSignInLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -55,41 +50,55 @@ fun LoginScreen(onLoginSuccess: () -> Unit, onNavigateToRegister: () -> Unit) {
             scope.launch {
                 googleHelper.handleSignInResult(result.data)
                     .onSuccess { userData ->
-                        // Guardar en MySQL vía API (si falla, se continúa con el login local)
+                        val emailOrUser = userData.email ?: "google_user"
+                        val fullName = userData.name ?: "Usuario Google"
+                        val phone = userData.phone ?: ""
+
                         guardarUsuarioEnMySQL(userData)
 
-                        // Guardar sesión local
+                        // Si el usuario ya existe en la BD/API, intenta obtener su rol real; si no, usa "Técnico"
+                        val existingId = db.checkUser(emailOrUser, "")
+                        val resolvedId = if (existingId != -1) existingId else userData.uid.hashCode()
+                        val details = if (existingId != -1) db.getUserDetails(existingId) else null
+                        val role = details?.get("rol") ?: "Técnico"
+
                         UserSession.login(
-                            context,
-                            userData.uid.hashCode(), // ID temporal
-                            userData.email ?: "google_user",
-                            "Técnico", // Rol por defecto para usuarios Google
-                            userData.name ?: "Usuario Google",
-                            userData.phone ?: ""
+                            context = context,
+                            userId = resolvedId,
+                            username = emailOrUser,
+                            role = role,
+                            fullName = details?.get("nombre") ?: fullName,
+                            phone = details?.get("telefono") ?: phone
                         )
                         onLoginSuccess()
                     }
                     .onFailure { error ->
+                        Log.e("GoogleSignIn", "Error al procesar resultado de Google", error)
                         Toast.makeText(
                             context,
-                            "Error: ${error.message}",
+                            "Error Google Sign-In: ${error.message}",
                             Toast.LENGTH_LONG
                         ).show()
                     }
             }
+        } else {
+            Log.w("GoogleSignIn", "Login cancelado o resultCode=${result.resultCode}")
+            Toast.makeText(
+                context,
+                "No se completó el inicio de sesión con Google",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
     fun signInWithGoogle() {
-        // Verificar permisos primero
-        if (permissionHelper.hasAllPermissions()) {
+        try {
             googleSignInLauncher.launch(googleHelper.getSignInIntent())
-        } else {
-            permissionHelper.requestPermissions(context as Activity)
-            // Nota: el usuario deberá hacer clic de nuevo después de aceptar los permisos
+        } catch (e: Exception) {
+            Log.e("GoogleSignIn", "No se pudo abrir el selector de Google", e)
             Toast.makeText(
                 context,
-                "Por favor acepta los permisos y vuelve a intentar",
+                "Error al abrir Google Sign-In: ${e.message}",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -325,7 +334,6 @@ fun RegisterScreen(onRegisterSuccess: () -> Unit, onBackToLogin: () -> Unit) {
     }
 }
 
-// Función auxiliar para guardar usuario en MySQL
 private suspend fun guardarUsuarioEnMySQL(userData: GoogleSignInHelper.FirebaseUserData) {
     try {
         RetrofitClient.instance.saveUser(
@@ -337,7 +345,6 @@ private suspend fun guardarUsuarioEnMySQL(userData: GoogleSignInHelper.FirebaseU
             )
         )
     } catch (e: Exception) {
-        // Si falla el servidor, igual permitimos el login local
-        println("Error al guardar en servidor: ${e.message}")
+        Log.e("GoogleSignIn", "Error al guardar usuario en MySQL", e)
     }
 }
